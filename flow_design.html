@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painter ↔ Critic · Flow Design</title>
+<style>
+:root{
+  --bg:#0f1220; --panel:#171b2e; --panel2:#1e2340; --line:#2c3360; --text:#e8eaf6; --muted:#9aa1c7;
+  --painter:#ff8a3d; --critic:#4fc3f7; --api:#b388ff; --adk:#69f0ae; --state:#ffd54f; --stop:#ff5252;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:20px 24px 8px}
+header h1{margin:0;font-size:22px;letter-spacing:.3px}
+header p{margin:4px 0 0;color:var(--muted)}
+.wrap{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:12px 24px 24px}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}}
+/* stepper */
+.steps{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;align-self:start;position:sticky;top:12px}
+.step{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;color:var(--muted);
+  padding:8px 10px;border-radius:10px;cursor:pointer;font:inherit}
+.step .n{flex:0 0 26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);font-size:12px;font-weight:700}
+.step:hover{background:var(--panel2);color:var(--text)}
+.step.done{color:var(--text)} .step.done .n{background:#2a3a6a;border-color:#3d55a0}
+.step.cur{background:var(--panel2);color:#fff} .step.cur .n{background:var(--adk);color:#0b2;border-color:var(--adk);color:#062}
+.ctrl{display:flex;gap:6px;margin-top:10px}
+.ctrl button{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px;cursor:pointer;font:inherit}
+.ctrl button:hover{border-color:var(--adk)}
+/* main */
+.main{display:grid;gap:16px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.diagram{overflow-x:auto}
+svg{width:100%;min-width:760px;height:auto;display:block}
+.node rect,.node path.box{fill:var(--panel2);stroke:var(--line);stroke-width:1.5;transition:all .35s}
+.node text{fill:var(--muted);font-size:13px;transition:fill .35s}
+.node text.t{font-weight:700;font-size:14px}
+.node{opacity:.28;transition:opacity .35s}
+.node.on{opacity:1} .node.on text{fill:var(--text)}
+.node.now rect,.node.now path.box{stroke-width:3;filter:drop-shadow(0 0 8px var(--glow,#fff8))}
+.edge{opacity:.12;transition:opacity .35s}
+.edge path{fill:none;stroke-width:2.2}
+.edge.on{opacity:.85}
+.edge.now{opacity:1} .edge.now path{stroke-dasharray:8 6;animation:flow .9s linear infinite;stroke-width:3}
+.edge text{font-size:11.5px;fill:var(--text)}
+@keyframes flow{to{stroke-dashoffset:-28}}
+.legend{display:flex;flex-wrap:wrap;gap:14px;color:var(--muted);font-size:12px;margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+/* detail */
+.detail h2{margin:0 0 4px;font-size:18px}
+.detail .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);margin-bottom:8px}
+.detail p{margin:6px 0;color:#cfd3ef}
+.detail ul{margin:6px 0 6px 18px;padding:0;color:#cfd3ef}
+pre{background:#0b0e1a;border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace;color:#d7dcff;margin:8px 0 0}
+.k{color:#ff79c6}.s{color:#a5e88b}.c{color:#6c7399}.f{color:#82aaff}
+.chat{display:grid;gap:8px;margin-top:8px}
+.msg{border-radius:10px;padding:8px 12px;border:1px solid var(--line);background:var(--panel2);font-size:13px}
+.msg b{display:block;font-size:11px;letter-spacing:.5px;margin-bottom:2px}
+.msg.p{border-left:4px solid var(--painter)} .msg.p b{color:var(--painter)}
+.msg.c{border-left:4px solid var(--critic)} .msg.c b{color:var(--critic)}
+.msg.s{border-left:4px solid var(--adk)} .msg.s b{color:var(--adk)}
+/* gallery */
+.gal{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:8px}
+@media(max-width:700px){.gal{grid-template-columns:1fr}}
+.viewer{background:#0b0e1a;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.viewer img{width:100%;max-width:400px;image-rendering:pixelated;border-radius:6px;background:#fff}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.thumbs img{width:58px;height:58px;image-rendering:pixelated;border-radius:4px;border:2px solid transparent;cursor:pointer;background:#fff}
+.thumbs img.sel{border-color:var(--adk)}
+input[type=range]{width:100%;accent-color:var(--adk)}
+.empty{color:var(--muted);padding:30px 10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎨 Painter ↔ Critic: multi-agent flow design</h1>
+  <p>Google ADK 2.14.1 · LoopAgent orchestration · Gemma 4 31B (Lehmus) via LiteLLM · click a step. The flow builds up, and earlier steps stay lit.</p>
+</header>
+
+<div class="wrap">
+  <nav class="steps" id="steps"></nav>
+
+  <div class="main">
+    <section class="card diagram">
+      <svg viewBox="0 0 1000 640" id="svg" aria-label="architecture diagram">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+          </marker>
+        </defs>
+
+        <!-- ================= NODES ================= -->
+        <!-- 1 user / main.py -->
+        <g class="node" data-s="1" style="--glow:#69f0ae">
+          <rect x="20" y="20" width="190" height="66" rx="12"/>
+          <text class="t" x="115" y="47" text-anchor="middle">👤 main.py (CLI)</text>
+          <text x="115" y="68" text-anchor="middle">subject prompt · run_async() ×1</text>
+        </g>
+        <!-- 2 env/config -->
+        <g class="node" data-s="2" style="--glow:#b388ff">
+          <rect x="790" y="20" width="190" height="66" rx="12"/>
+          <text class="t" x="885" y="47" text-anchor="middle">🔐 .env / config.py</text>
+          <text x="885" y="68" text-anchor="middle">API key · api_base · model id</text>
+        </g>
+        <!-- 2 LiteLlm -->
+        <g class="node" data-s="2" style="--glow:#b388ff">
+          <rect x="790" y="150" width="190" height="70" rx="12" style="stroke:var(--api)"/>
+          <text class="t" x="885" y="178" text-anchor="middle">🔌 LiteLlm adapter</text>
+          <text x="885" y="200" text-anchor="middle">openai/jwwqblcgkizlhxjjbkcp</text>
+        </g>
+        <!-- 2 Lehmus API -->
+        <g class="node" data-s="2" style="--glow:#b388ff">
+          <rect x="790" y="290" width="190" height="86" rx="12" style="stroke:var(--api)"/>
+          <text class="t" x="885" y="318" text-anchor="middle">☁️ Lehmus API</text>
+          <text x="885" y="340" text-anchor="middle">Gemma 4 31B (vision + tools)</text>
+          <text x="885" y="360" text-anchor="middle">University VPN</text>
+        </g>
+        <!-- 1 Runner -->
+        <g class="node" data-s="1" style="--glow:#69f0ae">
+          <rect x="20" y="140" width="190" height="62" rx="12" style="stroke:var(--adk)"/>
+          <text class="t" x="115" y="166" text-anchor="middle">⚙️ InMemoryRunner</text>
+          <text x="115" y="186" text-anchor="middle">session + event stream</text>
+        </g>
+        <!-- 3 LoopAgent container -->
+        <g class="node" data-s="3" style="--glow:#69f0ae">
+          <rect x="250" y="112" width="500" height="300" rx="16" style="stroke:var(--adk);stroke-dasharray:6 5;fill:#14192e"/>
+          <text class="t" x="270" y="138">🔁 LoopAgent "art_studio" · max_iterations = 30</text>
+          <text x="270" y="158">one iteration = one round = Painter → Critic</text>
+        </g>
+        <!-- 3 Painter -->
+        <g class="node" data-s="3" style="--glow:#ff8a3d">
+          <rect x="275" y="180" width="200" height="120" rx="14" style="stroke:var(--painter)"/>
+          <text class="t" x="375" y="206" text-anchor="middle" style="fill:var(--painter)">🖌️ Painter · LlmAgent</text>
+          <text x="375" y="228" text-anchor="middle">7 tools · layered canvas</text>
+          <text x="375" y="248" text-anchor="middle">sees canvas + grid</text>
+          <text x="375" y="268" text-anchor="middle">reads {critique}</text>
+          <text x="375" y="288" text-anchor="middle">include_contents="none"</text>
+        </g>
+        <!-- 3 Critic -->
+        <g class="node" data-s="3" style="--glow:#4fc3f7">
+          <rect x="525" y="180" width="200" height="120" rx="14" style="stroke:var(--critic)"/>
+          <text class="t" x="625" y="206" text-anchor="middle" style="fill:var(--critic)">🧐 Critic · LlmAgent</text>
+          <text x="625" y="228" text-anchor="middle">sees clean PNG (vision)</text>
+          <text x="625" y="248" text-anchor="middle">score + structured feedback</text>
+          <text x="625" y="268" text-anchor="middle">tool: exit_loop</text>
+          <text x="625" y="288" text-anchor="middle">output_key="critique"</text>
+        </g>
+        <!-- 4 session state -->
+        <g class="node" data-s="4" style="--glow:#ffd54f">
+          <rect x="430" y="330" width="140" height="66" rx="12" style="stroke:var(--state)"/>
+          <text class="t" x="500" y="356" text-anchor="middle">🗂️ session.state</text>
+          <text x="500" y="376" text-anchor="middle">round · subject · critique</text>
+        </g>
+        <!-- 5 Canvas -->
+        <g class="node" data-s="5" style="--glow:#ff8a3d">
+          <rect x="250" y="450" width="260" height="130" rx="14" style="stroke:var(--painter)"/>
+          <text class="t" x="380" y="476" text-anchor="middle">🖼️ Layered Canvas 200×200</text>
+          <rect x="275" y="490" width="210" height="16" rx="4" style="fill:#2b2f55;stroke:none"/><text x="282" y="502" style="font-size:11px">L3 details: windows, door</text>
+          <rect x="275" y="509" width="210" height="16" rx="4" style="fill:#33305a;stroke:none"/><text x="282" y="521" style="font-size:11px">L2 objects: house, tree, sun</text>
+          <rect x="275" y="528" width="210" height="16" rx="4" style="fill:#253f3a;stroke:none"/><text x="282" y="540" style="font-size:11px">L1 landscape: hill</text>
+          <rect x="275" y="547" width="210" height="16" rx="4" style="fill:#203a55;stroke:none"/><text x="282" y="559" style="font-size:11px">L0 sky / background</text>
+        </g>
+        <!-- 7 output -->
+        <g class="node" data-s="7" style="--glow:#69f0ae">
+          <rect x="560" y="450" width="190" height="130" rx="14" style="stroke:var(--adk)"/>
+          <text class="t" x="655" y="476" text-anchor="middle">💾 output/</text>
+          <text x="655" y="500" text-anchor="middle">round_001.png</text>
+          <text x="655" y="518" text-anchor="middle">round_002.png …</text>
+          <text x="655" y="540" text-anchor="middle">final.png</text>
+          <text x="655" y="560" text-anchor="middle">conversation_log.md</text>
+        </g>
+        <!-- 10 stop -->
+        <g class="node" data-s="10" style="--glow:#ff5252">
+          <rect x="790" y="450" width="190" height="80" rx="40" style="stroke:var(--stop)"/>
+          <text class="t" x="885" y="482" text-anchor="middle" style="fill:var(--stop)">🛑 STOP</text>
+          <text x="885" y="504" text-anchor="middle">exit_loop or 30 rounds</text>
+        </g>
+
+        <!-- ================= EDGES ================= -->
+        <g class="edge" data-s="1"><path d="M115 86 V140" stroke="var(--adk)" marker-end="url(#ar)"/><text x="122" y="118">new_message</text></g>
+        <g class="edge" data-s="1"><path d="M210 171 H250" stroke="var(--adk)" marker-end="url(#ar)"/></g>
+        <g class="edge" data-s="2"><path d="M885 86 V150" stroke="var(--api)" marker-end="url(#ar)"/><text x="892" y="122">key + base</text></g>
+        <g class="edge" data-s="2"><path d="M885 220 V290" stroke="var(--api)" marker-end="url(#ar)" marker-start="url(#ar)"/><text x="892" y="250">HTTPS (OpenAI format)</text><text x="892" y="266">text + image_url</text></g>
+        <g class="edge" data-s="2"><path d="M750 200 H790" stroke="var(--api)" marker-end="url(#ar)" marker-start="url(#ar)"/><text x="752" y="192">model</text></g>
+        <!-- painter -> canvas (tool calls) -->
+        <g class="edge" data-s="5"><path d="M340 300 V450" stroke="var(--painter)" marker-end="url(#ar)"/><text x="262" y="390">tool calls</text></g>
+        <!-- canvas -> painter (image) -->
+        <g class="edge" data-s="5"><path d="M410 450 V300" stroke="var(--painter)" marker-end="url(#ar)"/><text x="416" y="425">PNG + grid</text></g>
+        <!-- canvas -> output save -->
+        <g class="edge" data-s="7"><path d="M510 520 H560" stroke="var(--adk)" marker-end="url(#ar)"/><text x="512" y="512">save</text></g>
+        <!-- painter -> critic sequence -->
+        <g class="edge" data-s="8"><path d="M475 220 H525" stroke="var(--critic)" marker-end="url(#ar)"/><text x="480" y="212">turn</text></g>
+        <!-- canvas -> critic (clean image) -->
+        <g class="edge" data-s="8"><path d="M480 450 C 520 420, 600 400, 625 300" stroke="var(--critic)" marker-end="url(#ar)"/><text x="590" y="432">clean PNG</text></g>
+        <!-- critic -> state -->
+        <g class="edge" data-s="9"><path d="M600 300 C 590 320, 575 340, 570 352" stroke="var(--state)" marker-end="url(#ar)"/><text x="595" y="330">critique</text></g>
+        <!-- state -> painter -->
+        <g class="edge" data-s="9"><path d="M430 362 C 400 350, 380 330, 380 300" stroke="var(--state)" marker-end="url(#ar)"/><text x="312" y="342">{critique}</text></g>
+        <!-- loop back -->
+        <g class="edge" data-s="9"><path d="M725 240 C 760 240, 760 100, 500 100 C 330 100, 300 140, 320 180" stroke="var(--adk)" marker-end="url(#ar)"/><text x="470" y="94">next round</text></g>
+        <!-- critic -> stop -->
+        <g class="edge" data-s="10"><path d="M725 280 C 800 300, 830 380, 860 450" stroke="var(--stop)" marker-end="url(#ar)"/><text x="772" y="420">exit_loop</text></g>
+        <!-- output -> final -->
+        <g class="edge" data-s="11"><path d="M885 530 V600 H655 V580" stroke="var(--adk)" marker-end="url(#ar)"/><text x="700" y="616">final.png + log</text></g>
+      </svg>
+      <div class="legend">
+        <span><i style="background:var(--adk)"></i>ADK orchestration</span>
+        <span><i style="background:var(--painter)"></i>Painter</span>
+        <span><i style="background:var(--critic)"></i>Critic</span>
+        <span><i style="background:var(--api)"></i>Model / API</span>
+        <span><i style="background:var(--state)"></i>Shared state</span>
+        <span><i style="background:var(--stop)"></i>Stop condition</span>
+      </div>
+    </section>
+
+    <section class="card detail" id="detail"></section>
+  </div>
+</div>
+
+<script>
+const STEPS = [
+{t:"Overall architecture", tag:"Generator–Critic loop", h:`
+<p>The whole system is <b>one</b> ADK call. <code>main.py</code> sends the subject prompt to an <b>InMemoryRunner</b>, and the runner executes the root agent, a <b>LoopAgent</b>. There is no Python <code>for</code> loop over rounds; ADK drives every round.</p>
+<pre><span class="c"># main.py: the only call that runs the system</span>
+<span class="k">async for</span> event <span class="k">in</span> runner.<span class="f">run_async</span>(user_id, session_id, new_message=message,
+                                    run_config=RunConfig(max_llm_calls=5000)):
+    <span class="f">log_event</span>(event)   <span class="c"># writes output/conversation_log.md</span></pre>
+<ul><li><b>Pattern:</b> iterative refinement (Generator → Critic → repeat).</li>
+<li><b>Why:</b> a round is exactly "draw, then evaluate", repeated until the quality bar is met. That maps directly onto <code>LoopAgent</code>.</li></ul>`},
+
+{t:"Model & API connection", tag:"LiteLLM → Lehmus", h:`
+<p>ADK uses Gemini by default. We plug in the university's <b>Gemma 4 31B</b> through ADK's <b>LiteLlm</b> adapter. The <code>openai/</code> prefix only selects the OpenAI-compatible message format; no OpenAI model is involved.</p>
+<pre><span class="c"># painter_critic/config.py</span>
+model = <span class="f">LiteLlm</span>(model=<span class="s">"openai/jwwqblcgkizlhxjjbkcp"</span>,
+                api_base=<span class="s">"https://api.lehmus-ai.oulu.fi/v1"</span>,
+                api_key=os.getenv(<span class="s">"LEHMUS_API_KEY"</span>),   <span class="c"># from .env, never committed</span>
+                num_retries=<span class="s">5</span>, timeout=<span class="s">180</span>)           <span class="c"># survive VPN hiccups</span></pre>
+<ul><li>One model object is shared by <b>both</b> agents: one URL, one key.</li>
+<li>Images travel as base64 <code>image_url</code> parts, which LiteLLM converts automatically from ADK's <code>inline_data</code>.</li></ul>`},
+
+{t:"Agent setup", tag:"LlmAgent × 2 inside LoopAgent", h:`
+<pre>painter = <span class="f">LlmAgent</span>(name=<span class="s">"painter"</span>, model=model, instruction=PAINTER_INSTRUCTION,
+    tools=[fill_background, draw_rectangle, draw_ellipse, draw_line,
+           draw_polygon, draw_pixels, delete_shape],
+    include_contents=<span class="s">"none"</span>,
+    before_agent_callback=painter_before_agent,   <span class="c"># round += 1</span>
+    before_model_callback=painter_before_model,   <span class="c"># inject canvas image</span>
+    after_agent_callback=painter_after_agent)     <span class="c"># save round_NNN.png</span>
+
+critic = <span class="f">LlmAgent</span>(name=<span class="s">"critic"</span>, model=model, instruction=CRITIC_INSTRUCTION,
+    tools=[exit_loop], include_contents=<span class="s">"none"</span>,
+    before_model_callback=critic_before_model, output_key=<span class="s">"critique"</span>)
+
+loop = <span class="f">LoopAgent</span>(name=<span class="s">"art_studio"</span>, sub_agents=[painter, critic], max_iterations=<span class="s">30</span>)</pre>
+<ul><li><b>Distinct roles:</b> the Painter only draws; the Critic only evaluates and decides when to stop.</li>
+<li><code>include_contents="none"</code> keeps the prompt size flat over 30 rounds. The image itself is the memory of the drawing.</li></ul>`},
+
+{t:"Round starts · shared state", tag:"session.state", h:`
+<p>The agents never call each other directly. They communicate through <b>session state</b>, which ADK injects into the instructions through templates.</p>
+<pre><span class="c"># instruction templates (filled by ADK at every call)</span>
+SUBJECT TO PAINT: {subject}
+CURRENT ROUND:    {round}
+CRITIC FEEDBACK:  {critique?}     <span class="c"># empty in round 1</span></pre>
+<div class="chat">
+<div class="msg s"><b>STATE · START OF ROUND</b>round = 3 · subject = "cozy countryside scene at sunset…" · critique = "ROUND 2 REVIEW: Score 6/10 …"</div></div>`},
+
+{t:"Painter sees the canvas", tag:"vision · before_model_callback", h:`
+<p>Before <b>every</b> Painter model call, a callback renders the canvas, enlarges it 2×, adds a labelled 25-px grid and attaches it as an image part. The current shape list (ids, layers, exact coordinates) comes with it. The Painter never has to guess where its pixels are.</p>
+<pre><span class="k">def</span> <span class="f">painter_before_model</span>(ctx, llm_request):
+    llm_request.contents.append(types.Content(role=<span class="s">"user"</span>, parts=[
+        types.Part(text=<span class="s">"CURRENT canvas … CURRENT SHAPES: id=5 L2 rectangle (60,120)-(100,155) …"</span>),
+        types.Part(inline_data=types.Blob(mime_type=<span class="s">"image/png"</span>,
+                                          data=CANVAS.png_bytes(with_grid=<span class="k">True</span>, scale=2)))]))</pre>
+<p><b>Layers</b> (a design decision from testing): 0 sky · 1 landscape · 2 objects · 3 details. Repainting the sky can never cover the house again.</p>`},
+
+{t:"Painter draws (tool calls)", tag:"7 tools · ≤3 calls per step", h:`
+<p>The Painter works in small steps: at most 3 tool calls, then it looks at the updated canvas again. Every tool draws many pixels at once.</p>
+<pre>fill_background(color)                         <span class="c"># L0 sky in one call</span>
+draw_rectangle(x1,y1,x2,y2,color,filled,layer) <span class="c"># walls, door, windows</span>
+draw_ellipse(cx,cy,rx,ry,color,filled,layer)   <span class="c"># sun, crown, clouds</span>
+draw_line(x1,y1,x2,y2,color,width,layer)       <span class="c"># trunk, outlines</span>
+draw_polygon(points,color,filled,layer)        <span class="c"># roof, hills</span>
+draw_pixels(points,color,size,layer)           <span class="c"># fine details, batched</span>
+delete_shape(shape_id)                         <span class="c"># undo · delete+redraw = move</span></pre>
+<div class="chat">
+<div class="msg p"><b>PAINTER → TOOL</b>draw_polygon(points=[[50,120],[80,80],[110,120]], color="#B22222", layer=2)</div>
+<div class="msg s"><b>TOOL → PAINTER</b>OK: created shape id=6 on layer 2 (objects): polygon … #B22222</div></div>`},
+
+{t:"Round image saved", tag:"after_agent_callback", h:`
+<p>When the Painter finishes its turn (a short text summary, no more tool calls), the <code>after_agent_callback</code> saves the canvas as <code>output/round_NNN.png</code>. Every round leaves a file, so the progression is visible.</p>
+<pre><span class="k">def</span> <span class="f">painter_after_agent</span>(ctx):
+    rnd = ctx.state[<span class="s">"round"</span>]
+    CANVAS.save(OUTPUT_DIR / <span class="s">f"round_{rnd:03d}.png"</span>)</pre>
+<div class="chat"><div class="msg p"><b>PAINTER (summary)</b>Moved the sun up to (180,95), connected the trunk to the crown, made the windows light yellow with dark outlines.</div></div>`},
+
+{t:"Critic sees the real image", tag:"multimodal evaluation", h:`
+<p>The LoopAgent hands the turn to the Critic. Its callback attaches the <b>clean</b> PNG (no grid), exactly the file that was saved. The Critic is told to judge only what it <b>sees</b>, not what the Painter claims.</p>
+<pre><span class="k">def</span> <span class="f">critic_before_model</span>(ctx, llm_request):
+    llm_request.contents.append(types.Content(role=<span class="s">"user"</span>, parts=[
+        types.Part(text=<span class="s">"Here is the painting to evaluate …"</span>),
+        types.Part(inline_data=types.Blob(mime_type=<span class="s">"image/png"</span>,
+                                          data=CANVAS.png_bytes(scale=2)))]))</pre>`},
+
+{t:"Feedback is applied", tag:"output_key → {critique}", h:`
+<p>The Critic answers in a fixed structure. ADK stores the text in <code>state["critique"]</code> (<code>output_key</code>), and in the next round the Painter's instruction contains it through <code>{critique?}</code>. The loop arrow starts round N+1.</p>
+<div class="chat">
+<div class="msg c"><b>CRITIC · ROUND 3 REVIEW</b>Score: 6/10<br>What works: red roof and hill read clearly…<br>What should change: the trunk floats below the crown; the windows have low contrast…<br>Suggestions: rectangle (132,140)-(140,175) #8B4513 on layer 2; window outline #5D4037…<br>VERDICT: CONTINUE</div>
+<div class="msg s"><b>ADK</b>state["critique"] ← review · LoopAgent → iteration 4</div>
+<div class="msg p"><b>PAINTER · ROUND 4</b>delete_shape(14) → draw_rectangle(132,140,140,175,"#8B4513",layer=2) → …</div></div>`},
+
+{t:"Stop condition", tag:"exit_loop · max_iterations", h:`
+<p>The Critic alone decides when the painting is done: from round 5, at score ≥ 9, or 8 with no structural or connection problems left. It writes <code>VERDICT: FINISHED</code> and calls ADK's built-in <code>exit_loop</code>. That tool sets <code>escalate=True</code>, and the LoopAgent stops. Otherwise <code>max_iterations=30</code> ends the run.</p>
+<pre><span class="k">def</span> <span class="f">exit_loop</span>(tool_context):        <span class="c"># google.adk.tools (built in)</span>
+    tool_context.actions.escalate = <span class="k">True</span></pre>
+<div class="chat"><div class="msg c"><b>CRITIC</b>Score: 9/10 … VERDICT: FINISHED → exit_loop()</div>
+<div class="msg s"><b>SYSTEM</b>CRITIC called exit_loop → the loop stops.</div></div>`},
+
+{t:"Final output", tag:"output/round_*.png", h:`
+<p>Images are loaded live from <code>output/</code> next to this file. Open this page again after a run to see the newest images. Use the slider or the thumbnails to step through the rounds.</p>
+<div class="gal">
+  <div class="viewer"><img id="big" alt="round image"><div id="cap" style="margin-top:6px;color:var(--muted)"></div>
+    <input type="range" id="rng" min="1" max="1" value="1"></div>
+  <div><div id="thumbs" class="thumbs"></div><div id="noimg" class="empty" hidden>No round images found yet. Run <code>python main.py</code>, then reload this page.</div>
+    <p style="color:var(--muted);font-size:12.5px;margin-top:10px">Deliverables: every <code>round_NNN.png</code>, <code>final.png</code> and <code>conversation_log.md</code>.</p></div>
+</div>`}
+];
+
+const stepsEl = document.getElementById('steps'), detail = document.getElementById('detail');
+let cur = 0, timer = null;
+
+STEPS.forEach((s,i)=>{
+  const b=document.createElement('button'); b.className='step';
+  b.innerHTML=`<span class="n">${i+1}</span><span>${s.t}</span>`;
+  b.onclick=()=>go(i); stepsEl.appendChild(b);
+});
+stepsEl.insertAdjacentHTML('beforeend',`<div class="ctrl"><button id="prev">◀ Prev</button><button id="play">▶ Play</button><button id="next">Next ▶</button></div>`);
+document.getElementById('prev').onclick=()=>go(Math.max(0,cur-1));
+document.getElementById('next').onclick=()=>go(Math.min(STEPS.length-1,cur+1));
+document.getElementById('play').onclick=e=>{
+  if(timer){clearInterval(timer);timer=null;e.target.textContent='▶ Play';return;}
+  e.target.textContent='⏸ Pause'; if(cur===STEPS.length-1) go(0);
+  timer=setInterval(()=>{ if(cur>=STEPS.length-1){clearInterval(timer);timer=null;e.target.textContent='▶ Play';} else go(cur+1); },3500);
+};
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowRight') go(Math.min(STEPS.length-1,cur+1)); if(e.key==='ArrowLeft') go(Math.max(0,cur-1)); });
+
+// diagram step numbers (data-s) map to list index + 1, except the gallery step
+const STEP_OF = i => i+1;
+function go(i){
+  cur=i; const n=STEP_OF(i);
+  [...stepsEl.querySelectorAll('.step')].forEach((b,j)=>{b.classList.toggle('cur',j===i);b.classList.toggle('done',j<i);});
+  document.querySelectorAll('#svg [data-s]').forEach(g=>{
+    const s=+g.dataset.s; g.classList.toggle('on',s<=n); g.classList.toggle('now',s===n);
+  });
+  // step 6 (drawing) also re-highlights the canvas; step 7 the save edge, etc.
+  if(n===6) document.querySelectorAll('#svg [data-s="5"]').forEach(g=>g.classList.add('now'));
+  const s=STEPS[i];
+  detail.innerHTML=`<span class="tag">Step ${i+1} / ${STEPS.length} · ${s.tag}</span><h2>${s.t}</h2>${s.h}`;
+  if(i===STEPS.length-1) loadGallery();
+}
+
+function loadGallery(){
+  const big=document.getElementById('big'), cap=document.getElementById('cap'), rng=document.getElementById('rng'),
+        th=document.getElementById('thumbs'), none=document.getElementById('noimg');
+  const found=[]; let pending=30;
+  const show=k=>{ if(!found.length) return; const f=found[k-1]; big.src=f.src; cap.textContent=f.name+`  (${k}/${found.length})`; rng.value=k;
+    [...th.children].forEach((t,j)=>t.classList.toggle('sel',j===k-1)); };
+  const done=()=>{ found.sort((a,b)=>a.r-b.r); th.innerHTML='';
+    if(!found.length){ none.hidden=false; big.hidden=true; rng.hidden=true; cap.textContent=''; return; }
+    found.forEach((f,j)=>{ const im=document.createElement('img'); im.src=f.src; im.title=f.name; im.onclick=()=>show(j+1); th.appendChild(im); });
+    const fin=new Image(); fin.onload=()=>{ found.push({r:999,src:fin.src,name:'final.png'}); rng.max=found.length;
+      const im=document.createElement('img'); im.src=fin.src; im.title='final.png'; im.onclick=()=>show(found.length); th.appendChild(im); };
+    fin.src='output/final.png?'+Date.now();
+    rng.max=found.length; rng.oninput=()=>show(+rng.value); show(1); };
+  for(let r=1;r<=30;r++){ const name=`round_${String(r).padStart(3,'0')}.png`, im=new Image();
+    im.onload=()=>{found.push({r,src:im.src,name}); if(--pending===0) done();};
+    im.onerror=()=>{ if(--pending===0) done(); };
+    im.src=`output/${name}?`+Date.now(); }
+}
+go(0);
+</script>
+</body>
+</html>
